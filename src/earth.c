@@ -1279,7 +1279,6 @@ static void AddTermPair(
     const bool Weighted)        // in
 {
     const int nTerms1 = nTerms+1;
-
     // copy the parent term to the new term pair
 
     int iPred;
