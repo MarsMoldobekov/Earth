@@ -1,4 +1,5 @@
 import numpy as np
+from sklearn.model_selection import train_test_split
 from typing import Tuple, Optional, Dict, Any
 from numpy.typing import NDArray as Array
 
@@ -157,3 +158,32 @@ def make_data_combined(
     Z_test = Z_shuffled[split_idx : split_idx + n_test]
     
     return Z_train, Z_test
+
+def make_mars_data(
+        n_samples=500,
+        n_features=8,
+        n_relevant=5,
+        noise=0.1,
+        seed=42,
+        test_size=0.2,
+        return_split=True):
+    rng = rng = np.random.RandomState(seed)
+    X = rng.uniform(0, 1, size=(n_samples, n_features))
+    X_rel = X[:, :n_relevant]
+    term1 = 10 * np.sin(np.pi * X_rel[:, 0] * X_rel[:, 1])
+    term2 = 20 * (X_rel[:, 2] - 0.5)**2
+    term3 = 5 * X_rel[:, 3]
+    term4 = 7 * X_rel[:, 4] * X_rel[:, 5] if n_relevant > 5 else 0
+    term5 = 3 * (X_rel[:, 6] > 0.5) if n_relevant > 6 else 0
+
+    y_true = term1 + term2 + term3 + term4 + term5
+    y = y_true + noise * rng.normal(size=n_samples)
+
+    if return_split:
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, y, test_size=test_size, random_state=seed
+        )
+        return X_train, y_train, X_test, y_test
+    else:
+        return X, y
+
