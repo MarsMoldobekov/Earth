@@ -1,181 +1,204 @@
 import ctypes
 import os
 import numpy as np
-import matplotlib.pyplot as plt
 from sklearn.metrics import r2_score, mean_squared_error
+from sklearn.base import BaseEstimator, RegressorMixin
+from sklearn.utils.validation import check_X_y, check_array
 
-from make_dataset import make_data_separated
+class MARS(BaseEstimator, RegressorMixin):
+    def __init__(self,
+                 max_terms = 21,
+                 max_degree = 1,
+                 penalty = None,
+                 thresh = 0.001,
+                 n_min_span = 0,
+                 n_end_span = 0,
+                 prune = True,
+                 n_fast_k = 20,
+                 fast_beta = 1.0,
+                 new_variable_penalty = 0.0,
+                 adjust_end_span = 2.0,
+                 auto_lin_preds = True,
+                 use_beta_cache = True,
+                 trace = 0.0) -> None:
+        self.max_terms = max_terms
+        self.max_degree = max_degree
+        self.penalty = penalty
+        self.thresh = thresh
+        self.n_min_span = n_min_span
+        self.n_end_span = n_end_span
+        self.prune = prune
+        self.n_fast_k = n_fast_k
+        self.fast_beta = fast_beta
+        self.new_variable_penalty = new_variable_penalty
+        self.adjust_end_span = adjust_end_span
+        self.auto_lin_preds = auto_lin_preds
+        self.use_beta_cache = use_beta_cache
+        self.trace = trace
 
-_lib_path = os.path.join(os.path.dirname(__file__), '..', 'build', 'libearth.so')
-_earth = ctypes.CDLL(_lib_path)
+        lib_path = os.path.join(os.path.dirname(__file__), '..', 'build', 'libearth.so')
+        self._lib = ctypes.CDLL(lib_path)
+        self._init_function_pointers()
 
-_Earth = _earth.Earth
-_PredictEarth = _earth.PredictEarth
-_FormatEarth = _earth.FormatEarth
-_FreeEarth = _earth.FreeEarth
+        self.best_set_ = None
+        self.dirs_ = None
+        self.cuts_ = None
+        self.betas_ = None
+        self.n_terms_ = None
+        self.n_max_terms_ = None
+        self.n_preds_ = None
+        self.n_resp_ = None
+        self.is_fitted_ = False
 
-_Earth.argtypes = [
-        ctypes.POINTER(ctypes.c_double),    #double* pBestGcv (out)
-        ctypes.POINTER(ctypes.c_int),   #int* pnTerms (out)
-        ctypes.POINTER(ctypes.c_int),   #int* piTermCond (out)
-        ctypes.POINTER(ctypes.c_bool),  #bool BestSet[] (out)
-        ctypes.POINTER(ctypes.c_double),    #double bx[] (out)
-        ctypes.POINTER(ctypes.c_int),   #int Dirs[] (out)
-        ctypes.POINTER(ctypes.c_double),    #double Cuts[] (out)
-        ctypes.POINTER(ctypes.c_double),    #double Residuals[] (out)
-        ctypes.POINTER(ctypes.c_double),    #double Betas[] (out)
-        ctypes.POINTER(ctypes.c_double),    #const double x[] (in)
-        ctypes.POINTER(ctypes.c_double),    #const double y[] (in)
-        ctypes.POINTER(ctypes.c_double),    #const double WeightsArg[] (can be NULL)
-        ctypes.c_size_t,    #const size_t nCases
-        ctypes.c_int,   #const int nResp
-        ctypes.c_int,   #const int nPreds
-        ctypes.c_int,   #const int nMaxDegree
-        ctypes.c_int,   #const int nMaxTerms
-        ctypes.c_double,    #const double Penalty
-        ctypes.c_double,    #const double Thresh
-        ctypes.c_int,   #const int nMinSpan
-        ctypes.c_int,   #const int nEndSpan
-        ctypes.c_bool,  #const bool Prune
-        ctypes.c_int,   #const int nFastK
-        ctypes.c_double,    #const double FastBeta
-        ctypes.c_double,    #const double NewVarPenalty
-        ctypes.POINTER(ctypes.c_int),   #const int LinPreds[]
-        ctypes.c_double,    #const double AdjustEndSpan
-        ctypes.c_bool,  #const bool AutoLinPreds
-        ctypes.c_bool,  #const bool UseBetaCache
-        ctypes.c_double,    #const double Trace
-        ctypes.POINTER(ctypes.c_char_p) #const char* sPredNames[]
-]
-_PredictEarth.argtypes = [
-        ctypes.POINTER(ctypes.c_double),    #double y[] (out)
-        ctypes.POINTER(ctypes.c_double),    #const double x[] (in)
-        ctypes.POINTER(ctypes.c_bool),  #const bool UsedCols[] (in)
-        ctypes.POINTER(ctypes.c_int),   #const int Dirs[] (in)
-        ctypes.POINTER(ctypes.c_double),    #const double Cuts[] (in)
-        ctypes.POINTER(ctypes.c_double),    #const double Betas[] (in)
-        ctypes.c_int,   #const int nPreds
-        ctypes.c_int,   #const int nResp
-        ctypes.c_int,   #const int nTerms
-        ctypes.c_int]   #const int nMaxTerms
-_FormatEarth.argtypes = [
-        ctypes.POINTER(ctypes.c_bool),  #const bool UsedCols[] (in)
-        ctypes.POINTER(ctypes.c_int),   #const int Dirs[] (in)
-        ctypes.POINTER(ctypes.c_double),    #const double Cuts[] (in)
-        ctypes.POINTER(ctypes.c_double),    #const double Betas[] (in)
-        ctypes.c_int,   #const int nPreds
-        ctypes.c_int,   #const int nResp
-        ctypes.c_int,   #const int nTerms
-        ctypes.c_int,   #const int nMaxTerms
-        ctypes.c_int,   #const int nDigits
-        ctypes.c_double #const double MinBeta
-]
-_FreeEarth.argtypes = []
+    def _init_function_pointers(self):
+        self._lib.Earth.argtypes = [
+            ctypes.POINTER(ctypes.c_double),    #double* pBestGcv (out)
+            ctypes.POINTER(ctypes.c_int),   #int* pnTerms (out)
+            ctypes.POINTER(ctypes.c_int),   #int* piTermCond (out)
+            ctypes.POINTER(ctypes.c_bool),  #bool BestSet[] (out)
+            ctypes.POINTER(ctypes.c_double),    #double bx[] (out)
+            ctypes.POINTER(ctypes.c_int),   #int Dirs[] (out)
+            ctypes.POINTER(ctypes.c_double),    #double Cuts[] (out)
+            ctypes.POINTER(ctypes.c_double),    #double Residuals[] (out)
+            ctypes.POINTER(ctypes.c_double),    #double Betas[] (out)
+            ctypes.POINTER(ctypes.c_double),    #const double x[] (in)
+            ctypes.POINTER(ctypes.c_double),    #const double y[] (in)
+            ctypes.POINTER(ctypes.c_double),    #const double WeightsArg[] (can be NULL)
+            ctypes.c_size_t,    #const size_t nCases
+            ctypes.c_int,   #const int nResp
+            ctypes.c_int,   #const int nPreds
+            ctypes.c_int,   #const int nMaxDegree
+            ctypes.c_int,   #const int nMaxTerms
+            ctypes.c_double,    #const double Penalty
+            ctypes.c_double,    #const double Thresh
+            ctypes.c_int,   #const int nMinSpan
+            ctypes.c_int,   #const int nEndSpan
+            ctypes.c_bool,  #const bool Prune
+            ctypes.c_int,   #const int nFastK
+            ctypes.c_double,    #const double FastBeta
+            ctypes.c_double,    #const double NewVarPenalty
+            ctypes.POINTER(ctypes.c_int),   #const int LinPreds[]
+            ctypes.c_double,    #const double AdjustEndSpan
+            ctypes.c_bool,  #const bool AutoLinPreds
+            ctypes.c_bool,  #const bool UseBetaCache
+            ctypes.c_double,    #const double Trace
+            ctypes.POINTER(ctypes.c_char_p) #const char* sPredNames[]
+        ]
+        self._lib.PredictEarth.argtypes = [
+            ctypes.POINTER(ctypes.c_double),    #double y[] (out)
+            ctypes.POINTER(ctypes.c_double),    #const double x[] (in)
+            ctypes.POINTER(ctypes.c_bool),  #const bool UsedCols[] (in)
+            ctypes.POINTER(ctypes.c_int),   #const int Dirs[] (in)
+            ctypes.POINTER(ctypes.c_double),    #const double Cuts[] (in)
+            ctypes.POINTER(ctypes.c_double),    #const double Betas[] (in)
+            ctypes.c_int,   #const int nPreds
+            ctypes.c_int,   #const int nResp
+            ctypes.c_int,   #const int nTerms
+            ctypes.c_int    #const int nMaxTerms
+        ]
+        self._lib.FormatEarth.argtypes = [
+            ctypes.POINTER(ctypes.c_bool),  #const bool UsedCols[] (in)
+            ctypes.POINTER(ctypes.c_int),   #const int Dirs[] (in)
+            ctypes.POINTER(ctypes.c_double),    #const double Cuts[] (in)
+            ctypes.POINTER(ctypes.c_double),    #const double Betas[] (in)
+            ctypes.c_int,   #const int nPreds
+            ctypes.c_int,   #const int nResp
+            ctypes.c_int,   #const int nTerms
+            ctypes.c_int,   #const int nMaxTerms
+            ctypes.c_int,   #const int nDigits
+            ctypes.c_double #const double MinBeta
+        ]
+        self._lib.FreeEarth.argtypes = []
 
-_Earth.restype = None
-_PredictEarth.restype = None
-_FormatEarth.restype = None
-_FreeEarth.restype = None
+        self._lib.Earth.restype = None
+        self._lib.PredictEarth.restype = None
+        self._lib.FormatEarth.restype = None
+        self._lib.FreeEarth.restype = None
 
-def predict_earth(model_data, X):
-    BestSet, Dirs, Cuts, Betas, nPreds, nResp, nTerms, nMaxTerms = model_data
-    nSamples = X.shape[0]
-    y_pred = np.empty(nSamples, dtype=np.float64)
+    def fit(self, X, y, sample_weight=None):
+        X, y = check_X_y(X, y, accept_sparse=False, ensure_2d=True, dtype=np.float64)
+        X = np.ascontiguousarray(X, dtype=np.float64)
+        y = np.ascontiguousarray(y.reshape(-1, 1), dtype=np.float64)
 
-    for i in range(nSamples):
-        x_single = X[i:i+1, :]
-        x_flat = np.ascontiguousarray(x_single, dtype=np.float64).ravel(order='F')
+        n_cases, n_preds = X.shape
+        n_resp = 1
+        n_max_terms = self.max_terms
+        n_max_degree = self.max_degree
+        penalty = self.penalty
+        if penalty is None:
+            penalty = 3.0 if n_max_degree > 1 else 2.0
+        lin_preds = (ctypes.c_int * n_preds)(*([0] * n_preds))
+        
+        x_flat = X.ravel(order='F')
         x_ptr = x_flat.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
-        y_out = (ctypes.c_double * nResp)()
-        _PredictEarth(y_out, x_ptr, BestSet, Dirs, Cuts, Betas, nPreds, nResp, nTerms, nMaxTerms)
-        y_pred[i] = y_out[0]
+        y_flat = y.ravel(order='F')
+        y_ptr = y_flat.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
 
-    return y_pred
+        best_set = (ctypes.c_bool * n_max_terms)()
+        bx = (ctypes.c_double * (n_cases * n_max_terms))()
+        dirs = (ctypes.c_int * (n_max_terms * n_preds))()
+        cuts = (ctypes.c_double * (n_max_terms * n_preds))()
+        residuals = (ctypes.c_double * (n_cases * n_resp))()
+        betas = (ctypes.c_double * (n_max_terms * n_resp))()
+        best_gcv = ctypes.c_double()
+        n_terms = ctypes.c_int()
+        i_term_cond = ctypes.c_int()
 
-def main() -> None:
-    X_train, y_train, X_test, y_test = make_data_separated(
-            n_train=400,
-            n_test=120,
-            n_features=1,
-            seed=0
-    )
+        self._lib.Earth(
+            ctypes.byref(best_gcv), ctypes.byref(n_terms), ctypes.byref(i_term_cond),
+            best_set, bx, dirs, cuts, residuals, betas, x_ptr, y_ptr, None, n_cases,
+            n_resp, n_preds, n_max_degree, n_max_terms, penalty, self.thresh, self.n_min_span,
+            self.n_end_span, self.prune, self.n_fast_k, self.fast_beta, self.new_variable_penalty,
+            lin_preds, self.adjust_end_span, self.auto_lin_preds, self.use_beta_cache, self.trace, None
+        )
 
-    fig = plt.figure(figsize=(7, 5))
-    plt.scatter(X_train[:,0], y_train, s=12, alpha=0.5, label='train')
-    plt.scatter(X_test[:,0], y_test, s=12, alpha=0.5, label='test')
-    plt.xlabel('x')
-    plt.ylabel('y')
-    plt.title('Data')
-    plt.legend()
-    plt.show()
+        self.best_set_ = np.array(best_set, dtype=bool)
+        self.dirs_ = np.array(dirs, dtype=np.int32).reshape(n_max_terms, n_preds, order='F')
+        self.cuts_ = np.array(cuts, dtype=np.float64).reshape(n_max_terms, n_preds, order='F')
+        self.betas_ = np.array(betas, dtype=np.float64).reshape(n_max_terms, n_resp, order='F')
+        self.n_terms_ = n_terms.value
+        self.n_max_terms_ = n_max_terms
+        self.n_preds_ = n_preds
+        self.n_resp_ = n_resp
+        self.is_fitted_ = True
 
-    nMaxTerms = 21
-    nCases = X_train.shape[0]
-    nResp = 1
-    nPreds = X_train.shape[1]
-    nMaxDegree = 1
-    Penalty = 3.0 if nMaxDegree > 1 else 2.0
-    Thresh = 0.001
-    nMinSpan = 0
-    nEndSpan = 0
-    Prune = True
-    nFastK = 20
-    FastBeta = 1.0
-    NewVarPenalty = 0.0
-    LinPreds = (ctypes.c_int * nPreds)(*([0] * nPreds))
-    AdjustEndSpan = 2.0
-    AutoLinPreds = True
-    UseBetaCache = True
-    Trace = 3.0
-    #sPredNames = ctypes.POINTER(ctypes.c_char_p(None))
-    BestGcv = ctypes.c_double()
-    nTerms = ctypes.c_int()
-    iTermCond = ctypes.c_int()
-    BestSet = (ctypes.c_bool * nMaxTerms)()
-    bx = (ctypes.c_double * (nCases * nMaxTerms))()
-    Dirs = (ctypes.c_int * (nMaxTerms * nPreds))()
-    Cuts = (ctypes.c_double * (nMaxTerms * nPreds))()
-    Residuals = (ctypes.c_double * (nCases * nResp))()
-    Betas = (ctypes.c_double * (nMaxTerms * nResp))()
-    
-    x_data = np.ascontiguousarray(X_train, dtype=np.float64)
-    x_flat = x_data.ravel(order='F')
-    x_ptr = x_flat.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
-    y_data = np.ascontiguousarray(y_train.reshape(-1, 1), dtype=np.float64)
-    y_flat = y_data.ravel(order='F')
-    y_ptr = y_flat.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
+        self._lib.FreeEarth()
+        return self
 
-    _Earth(ctypes.byref(BestGcv), ctypes.byref(nTerms), ctypes.byref(iTermCond),
-           BestSet, bx, Dirs, Cuts, Residuals, Betas, x_ptr, y_ptr,
-           None, nCases, nResp, nPreds, nMaxDegree, nMaxTerms, Penalty, Thresh,
-           nMinSpan, nEndSpan, Prune, nFastK, FastBeta, NewVarPenalty, LinPreds,
-           AdjustEndSpan, AutoLinPreds, UseBetaCache, Trace, None)
+    def predict(self, X):
+        if not self.is_fitted_:
+            raise RuntimeError('call fit before predict')
 
-    print('Expression:')
-    _FormatEarth(BestSet, Dirs, Cuts, Betas, nPreds, nResp, nTerms, nMaxTerms, 3, 0.0)
-    
-    model_data = (BestSet, Dirs, Cuts, Betas, nPreds, nResp, nTerms.value, nMaxTerms)
-    y_pred_test = predict_earth(model_data, X_test)
+        X = check_array(X, dtype=np.float64, ensure_2d=True)
+        n_samples, n_preds = X.shape
+        if n_preds != self.n_preds_:
+            raise ValueError(f'Expected {self.n_preds_} features, got {n_preds}')
 
-    r2 = r2_score(y_test, y_pred_test)
-    mse = mean_squared_error(y_test, y_pred_test)
-    print(f'Test set R_sq = {r2:.5f}, MSE = {mse:.5f}')
+        best_set_ct = (ctypes.c_bool * self.n_max_terms_)(*self.best_set_)
+        dirs_flat = self.dirs_.ravel(order='F')
+        cuts_flat = self.cuts_.ravel(order='F')
+        betas_flat = self.betas_.ravel(order='F')
+        dirs_ct = (ctypes.c_int * len(dirs_flat))(*dirs_flat.astype(np.int32))
+        cuts_ct = (ctypes.c_double * len(cuts_flat))(*cuts_flat)
+        betas_ct = (ctypes.c_double * len(betas_flat))(*betas_flat)
 
-    x_line = np.linspace(X_train.min(), X_train.max(), 300).reshape(-1,1)
-    y_pred_line = predict_earth(model_data, x_line)
+        y_pred = np.empty(n_samples, dtype=np.float64)
+        for i in range(n_samples):
+            x_single = X[i:i+1, :]
+            x_flat = np.ascontiguousarray(x_single, dtype=np.float64).ravel(order='F')
+            x_ptr = x_flat.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
+            y_out = (ctypes.c_double * self.n_resp_)()
+            self._lib.PredictEarth(y_out, x_ptr, best_set_ct, dirs_ct, cuts_ct, betas_ct,
+                                   self.n_preds_, self.n_resp_, self.n_terms_, self.n_max_terms_)
+            y_pred[i] = y_out[0]
+        
+        return y_pred
 
-    fig = plt.figure(figsize=(7, 5))
-    plt.scatter(X_train[:, 0], y_train, s=12, alpha=0.5, label='train')
-    plt.scatter(X_test[:, 0], y_test, s=12, alpha=0.5, label='test')
-    plt.plot(x_line[:, 0], y_pred_line, lw=2, color='r', label='Earth fit')
-    plt.xlabel('x')
-    plt.ylabel('y')
-    plt.title('Earth (MARS) model fit')
-    plt.legend()
-    plt.show()
-    
-    _FreeEarth()
+    def score(self, X, y):
+        y_pred = self.predict(X)
+        return r2_score(y, y_pred)
 
-if __name__ == '__main__':
-    main()
+    def __del__(self):
+        if hasattr(self, '_lib'):
+            self._lib.FreeEarth()
 

@@ -1,0 +1,40 @@
+1. OPEN SOURCE
+	Python
+		https://github.com/edithatogo/mars		
+		https://github.com/Arbol-Project/pyearth
+		https://pypi.org/project/pyearth/
+		https://github.com/scikit-learn-contrib/py-earth
+
+	R
+		https://cran.r-project.org/web/packages/earth/index.html
+		https://cran.r-project.org/web/packages/mda/index.html
+
+	Matlab
+		https://web.archive.org/web/20230224040041/https://web.stat.tamu.edu/~bmallick/wileybook/book_code.html
+		https://wenku.csdn.net/doc/2ppwzhgpj1
+
+	Julia
+		https://github.com/kshedden/Earth.jl
+
+2. EATHER COMMERCIAL OR HISTORICAL IMPLEMENTATIONS (MOSTLY COMMERCIAL)
+	Salford Systems MARS
+		http://www.salford-systems.com/products/mars
+
+	SAS PROC ADAPTIVEREG
+
+	Orange Data Mining
+		http://orange.biolab.si/
+
+	StatSoft MARSplines
+		http://www.statsoft.com/textbook/multivariate-adaptive-regression-splines/
+
+3. BOOKS
+	Friedman, J. (1991). Multivariate adaptive regression splines. The annals of statistics, 19(1), 1–67.
+		http://www.jstor.org/stable/10.2307/2241837
+	Stephen Milborrow. Derived from mda:mars by Trevor Hastie and Rob Tibshirani. (2012). earth: Multivariate Adaptive Regression Spline Models. R package version 3.2-3.
+		http://cran.r-project.org/package=earth
+	Friedman, J. (1993). Fast MARS. Stanford University Department of Statistics, Technical Report No 110.
+		https://statistics.stanford.edu/sites/default/files/LCS%20110.pdf
+	Hastie, T., Tibshirani, R., & Friedman, J. The Elements of Statistical Learning (2nd Edition). (2009).
+Springer Series in Statistics
+		https://esl.hohoweiya.xyz/book/The%20Elements%20of%20Statistical%20Learning.pdf
